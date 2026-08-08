@@ -49,26 +49,37 @@ LangChain은 LLM (Large Language Model) 기반 애플리케이션 개발을 위�
 
 설치:
 ```bash
-pip install langchain langchain-community langchain-openai
+pip install langchain langchain-openai
 ```
+
+> 패키지가 왜 여러 개인가
+>
+> LangChain 1.0에서 하나였던 패키지가 역할별로 쪼개졌다. 필요한 것만 설치한다.
+>
+> | 패키지 | 담당 | 언제 설치하나 |
+> |---|---|---|
+> | `langchain` | 에이전트 코어. `create_agent`, 메시지 타입, 툴 데코레이터 | 항상 |
+> | `langchain-core` | Runnable, 프롬프트, 파서 등 기반 추상화 | `langchain` 설치 시 자동 |
+> | `langchain-openai` 등 | 프로바이더별 연동 | 쓰는 프로바이더만 |
+> | `langchain-community` | 커뮤니티 통합 (문서 로더, 일부 벡터스토어) | 해당 로더를 쓸 때 |
+> | `langchain-classic` | 0.x 시절 체인, 리트리버, 메모리 클래스 | 옛 코드 이식할 때만 |
+>
+> 인터넷의 예전 예제에 나오는 `from langchain.chains import LLMChain` 같은 import는 1.0에서 동작하지 않는다. `langchain_classic`으로 옮겨갔다.
 
 > 실무 관점: LangChain을 배워야 하는 이유
 >
-> ~~2023년부터 AI 스타트업과 대기업 AI팀의 약 70%가 LangChain을 사용한다는 통계가 있다.~~
->
-> (2026.03.01 수정) 출처 불명확한 통계. LangChain은 여전히 넓게 쓰이지만 LlamaIndex, 자체 구현, LangGraph 등 대안도 많이 사용됨. 실제로 프로덕션 환경에서 검증된 프레임워크인 것은 사실이다.
+> LangChain은 LLM 애플리케이션 프레임워크 중 가장 널리 쓰이고, 프로덕션 사례가 가장 많다. 다만 유일한 선택지는 아니다. 문서 인덱싱 중심이면 LlamaIndex가, 파이프라인이 단순하면 프로바이더 SDK 직접 호출이 더 낫다.
 >
 > 장점:
-> - OpenAI, Anthropic, Google 등 주요 LLM 통합 지원
+> - OpenAI, Anthropic, Google 등 주요 LLM을 같은 인터페이스로 다룸
 > - RAG, Agent 등 복잡한 패턴을 표준화된 방식으로 구현
-> - 활발한 커뮤니티와 풍부한 레퍼런스
+> - LangGraph, LangSmith 등 주변 도구가 함께 붙음
 >
 > 단점:
-> - 버전 업데이트가 빠르고 Breaking Change가 잦음
-> - 초기 러닝 커브가 다소 있음 (특히 LCEL 문법)
+> - 버전 업데이트가 빠르고 Breaking Change가 잦다 (0.x에서 1.0으로 오며 API가 크게 바뀌었다)
+> - 추상화 계층이 두꺼워, 문제가 생기면 내부를 파고들어야 할 때가 있다
 >
-> 개인 의견:
-> 처음에는 복잡해 보이지만, 일단 LCEL 체인 구조에 익숙해지면 코드 재사용성과 유지보수가 월등히 좋아진다. 특히 프롬프트 버전 관리나 모델 교체가 매우 쉬워진다.
+> 판단 기준: 프로바이더를 갈아탈 가능성이 있거나 RAG와 에이전트를 함께 쓸 계획이면 LangChain의 값어치가 나온다. 한 프로바이더로 단순 호출만 한다면 SDK 직접 호출이 더 짧고 빠르다.
 
 ### 1.2 LLM의 한계
 
@@ -79,11 +90,11 @@ LLM은 강력하지만 근본적인 한계가 있다:
 | 기억력 부재 | 이전 대화를 기억하지 못함 | "아까 말한 그 회사 이름이 뭐였지?" → 답변 불가 |
 | 외부 데이터 접근 불가 | 학습 데이터 외 정보 활용 불가 | "우리 회사 내부 문서 요약해줘" → 불가능 |
 | 복잡한 작업 수행 어려움 | 다단계 추론이나 도구 사용 제한 | "날씨 확인하고 비 오면 우산 챙기라고 알려줘" → 날씨 API 호출 불가 |
-| 최신 정보 부족 | 학습 데이터 이후 정보 모름 | GPT-4의 경우 2023년 9월 이후 데이터 없음 |
+| 최신 정보 부족 | 학습 데이터 이후 정보 모름 | 모델마다 지식 컷오프가 있다. 컷오프 이후 사건은 알지 못한다 |
 
 > 용어 정리: RLHF (Reinforcement Learning from Human Feedback)
 >
-> 최신 Chat Model(GPT-4, Claude 등)은 RLHF로 학습된다:
+> 최신 Chat Model은 RLHF로 학습된다:
 >
 > 1. 기반 LLM 학습: 대량의 텍스트 데이터로 다음 단어 예측 학습
 > 2. 지시 데이터 추가: 질문-답변 쌍으로 Fine-tuning
@@ -129,8 +140,12 @@ LangChain은 LLM의 한계를 극복하기 위해 다음 역할을 한다:
 | Model I/O | 프롬프트 생성, 모델 호출, 출력 파싱 | PromptTemplate, ChatOpenAI, JsonOutputParser |
 | Retrieval | 데이터 로드, 분할, 벡터화, 검색 | PyPDFLoader, RecursiveCharacterTextSplitter, FAISS |
 | Chains | 컴포넌트 연결 (LCEL 사용) | `prompt \| model \| parser` |
-| Agents | 도구 사용해 자율 행동 | ReAct 에이전트 + DuckDuckGo 검색 |
-| Memory | 대화 맥락 유지 | ConversationBufferMemory |
+| Agents | 도구 사용해 자율 행동 | `create_agent` + 검색 툴 |
+| Memory | 대화 맥락 유지 | LangGraph 체크포인터, 미들웨어 |
+
+> Memory 항목이 바뀐 이유
+>
+> 0.x의 `ConversationBufferMemory` 같은 메모리 클래스는 1.0에서 `langchain_classic`으로 내려갔다. 대화 상태 관리는 LangGraph의 체크포인터가, 요약과 컨텍스트 압축은 에이전트 미들웨어가 맡는다. 자세한 내용은 [07-langGraph.md](./07-langGraph.md) 참고.
 
 ---
 
@@ -182,7 +197,7 @@ prompt = ChatPromptTemplate.from_template(
 
 # 2. 모델
 model = ChatOpenAI(
-    model="gpt-4o-mini",
+    model="gpt-5.6-luna",
     temperature=0.7
 )
 
@@ -216,7 +231,7 @@ response_prompt = ChatPromptTemplate.from_template(
     "다음 분석 결과를 바탕으로 사용자에게 친절한 답변을 작성하세요:\n\n{analysis}"
 )
 
-model = ChatOpenAI(model="gpt-4o-mini")
+model = ChatOpenAI(model="gpt-5.6-luna")
 parser = StrOutputParser()
 
 # 멀티 체인
@@ -470,10 +485,9 @@ print(prompt.format(input="Rust의 장점은?"))
 >
 > Few-Shot은 효과적이지만 토큰 비용이 급증한다.
 >
-> 예시:
-> - 예시 3개 × 100 토큰 = 300 토큰
-> - GPT-4 기준: 입력 $0.03/1K 토큰 → 예시만 $0.009
-> - 요청 1000번 = $9 (예시 비용만!)
+> 예시 3개에 각 100 토큰이면 요청마다 300 토큰이 고정으로 붙는다. 요청 100만 건이면 3억 토큰이다. 입력 단가가 100만 토큰당 $5인 모델이라면 예시 값으로만 $1,500이 나간다. 단가가 낮은 모델을 써도 요청 수가 많으면 무시할 수 없는 크기가 된다.
+>
+> 단가는 프로바이더와 모델 등급에 따라 수십 배 차이 나므로, 실제 계산은 쓰려는 모델의 공식 가격표로 직접 해야 한다. 여기서 기억할 것은 하나다. 프롬프트에 고정으로 붙는 토큰은 요청 수만큼 곱해진다.
 >
 > 대안:
 > 1. Fine-tuning: 예시를 모델에 학습시켜 프롬프트에서 제거
@@ -491,11 +505,11 @@ print(prompt.format(input="Rust의 장점은?"))
 | 핵심 기능 | 다음 단어 예측 (Text Completion) | 대화형 지시 따르기 (Instruction Following) |
 | 학습 방식 | 텍스트 데이터로 예측 학습 | 기반 LLM + 대화 데이터 + RLHF |
 | 입력 형태 | 단순 문자열 | 역할(System, Human) 메시지 리스트 |
-| 대표 모델 | GPT-3 (davinci), LLaMA 초기 | GPT-4, Claude 3.5, Gemini 2.0 |
+| 대표 모델 | GPT-3 (davinci), 초기 LLaMA | GPT, Claude, Gemini 현행 라인업 전부 |
 
 > 실무 관점: LLM은 이제 레거시
 >
-> 2024년 기준, 거의 모든 서비스가 Chat Model을 사용한다. 이유:
+> 거의 모든 서비스가 Chat Model을 사용한다. 이유:
 >
 > 1. 지시 따르기 성능: Chat Model이 압도적
 > 2. System 메시지: 역할 부여로 출력 제어 쉬움
@@ -513,50 +527,66 @@ print(prompt.format(input="Rust의 장점은?"))
 ```python
 # OpenAI
 from langchain_openai import ChatOpenAI
-model = ChatOpenAI(model="gpt-4o-mini", temperature=0.7)
+model = ChatOpenAI(model="gpt-5.6-terra", temperature=0.7)
 
 # Anthropic (Claude)
 from langchain_anthropic import ChatAnthropic
-# (구버전) model = ChatAnthropic(model="claude-3-5-sonnet-20241022")
-# (2026.03.01 수정) Claude 4.x 출시. 현재 권장 모델: claude-sonnet-4-6, claude-opus-4-6
-model = ChatAnthropic(model="claude-sonnet-4-6")
+model = ChatAnthropic(model="claude-sonnet-5")
 
 # Google (Gemini)
 from langchain_google_genai import ChatGoogleGenerativeAI
-# (구버전) model = ChatGoogleGenerativeAI(model="gemini-2.0-flash-exp")
-# (2026.03.01 수정) gemini-2.0-flash-exp는 실험 버전이었음. 최신 모델명은 공식 문서 확인
-model = ChatGoogleGenerativeAI(model="gemini-2.0-flash")
+model = ChatGoogleGenerativeAI(model="gemini-3.6-flash")
+```
+
+프로바이더를 문자열로만 바꾸고 싶다면 `init_chat_model`을 쓴다:
+
+```python
+from langchain.chat_models import init_chat_model
+
+model = init_chat_model("anthropic:claude-sonnet-5", temperature=0.7)
+# model = init_chat_model("openai:gpt-5.6-terra")
+# model = init_chat_model("google_genai:gemini-3.6-flash")
 ```
 
 로컬 실행 (Ollama):
 ```python
-from langchain_community.chat_models import ChatOllama
-# (2026.03.01 수정) 최신 버전에서는 import 경로가 변경됨
-# from langchain_ollama import ChatOllama  ← 최신 권장 경로
+from langchain_ollama import ChatOllama
 
 # Ollama 서버 실행 필요: ollama serve
-# (구버전) model = ChatOllama(model="llama3.1:8b")
-# (2026.03.01 수정) Meta Llama 버전 업데이트됨. `ollama list` 로 사용 가능한 최신 버전 확인
-model = ChatOllama(model="llama3.3:8b")
+# 설치된 모델 확인: ollama list
+model = ChatOllama(model="qwen3-coder:30b")
 ```
+
+> import 경로 주의
+>
+> 예전 자료의 `from langchain_community.chat_models import ChatOllama`는 1.0에서 제거됐다. 프로바이더별 전용 패키지(`langchain-ollama`, `langchain-openai`, `langchain-anthropic`, `langchain-google-genai`)를 쓰는 것이 현재 표준이다.
 
 > 실무 팁: 모델 선택 기준
 >
-> | 기준 | 추천 모델 | 이유 |
-> |------|-----------|------|
-> | 비용 최소화 | gpt-4o-mini, gemini-2.0-flash | 저렴하면서 준수한 성능 |
-> | 성능 최우선 | claude-sonnet-4-6, gpt-4o | 복잡한 추론, 긴 문맥 처리 |
-> | 데이터 보안 | Ollama (llama3.3) | 온프레미스, 외부 전송 없음 |
-> | 한국어 특화 | gpt-4o, claude-sonnet-4-6 | 한국어 성능 우수 |
-> | 코드 생성 | claude-sonnet-4-6 | 코딩 벤치마크 우수 |
+> 모델명은 6개월이면 바뀐다. 이름을 외우지 말고 등급으로 생각하자. 각 프로바이더는 보통 세 등급을 낸다.
 >
-> (2026.03.01 수정) 모델 라인업은 빠르게 변경된다. 위 표는 참고용이며 실제 사용 시 각 공급사 공식 문서에서 최신 모델명을 확인할 것.
+> | 등급 | 성격 | 쓰는 곳 |
+> |------|------|---------|
+> | 최상위 | 가장 비싸고 느리지만 추론이 깊다 | 복잡한 다단계 추론, 코드 생성, 긴 문맥 분석 |
+> | 중간 | 성능과 비용의 균형 | 프로덕션 기본값. 대부분의 작업 |
+> | 경량 | 싸고 빠르다 | 분류, 라우팅, 요약 등 단순 작업. 대량 처리 |
 >
-> 개인 경험:
-> - 프로토타입: gpt-4o-mini (빠르고 저렴)
-> - 프로덕션: gpt-4o + fallback gpt-4o-mini (성능 + 안정성)
-> - ~~내부 문서: Ollama llama3.1 (보안)~~
-> - 내부 문서: Ollama llama3.3 (보안) ← (2026.03.01 수정)
+> 2026년 8월 기준 각 등급의 대표 모델:
+>
+> | 프로바이더 | 최상위 | 중간 | 경량 |
+> |---|---|---|---|
+> | Anthropic | `claude-opus-5` | `claude-sonnet-5` | `claude-haiku-4-5` |
+> | OpenAI | `gpt-5.6-sol` | `gpt-5.6-terra` | `gpt-5.6-luna` |
+> | Google | `gemini-3.1-pro-preview` | `gemini-3.6-flash` | `gemini-3.5-flash-lite` |
+>
+> 데이터가 외부로 나가면 안 되는 경우에는 Ollama로 로컬 실행한다. 코드 작업은 `qwen3-coder:30b`, 범용은 `gpt-oss:20b`나 `gemma3:27b`가 무난하다. VRAM 크기가 곧 선택 가능한 모델을 결정하므로 `ollama list`와 하드웨어를 먼저 본다.
+>
+> 설계 원칙: 모델명을 코드 여기저기에 박지 말고 설정 한 곳에 모아라. 등급 간 교체가 튜닝 작업의 절반이다.
+>
+> 시작 지점:
+> - 프로토타입: 경량 등급으로 시작해 품질이 모자랄 때만 올린다
+> - 프로덕션: 중간 등급을 기본값으로 두고, 실패하는 케이스만 최상위로 라우팅
+> - 사내 문서: Ollama 로컬 실행
 
 ### 4.3 Temperature 파라미터
 
@@ -570,10 +600,10 @@ Temperature: 출력의 무작위성 제어 (0~2)
 
 ```python
 # 일관된 답변 (Temperature=0)
-model = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+model = ChatOpenAI(model="gpt-5.6-luna", temperature=0)
 
 # 창의적 답변 (Temperature=1.5)
-model = ChatOpenAI(model="gpt-4o-mini", temperature=1.5)
+model = ChatOpenAI(model="gpt-5.6-luna", temperature=1.5)
 ```
 
 > 주의: Temperature는 만능이 아니다
@@ -639,7 +669,7 @@ prompt = ChatPromptTemplate.from_template(
 )
 
 # 체인
-chain = prompt | ChatOpenAI(model="gpt-4o-mini") | parser
+chain = prompt | ChatOpenAI(model="gpt-5.6-luna") | parser
 
 # 실행
 result = chain.invoke({
@@ -674,7 +704,7 @@ prompt = ChatPromptTemplate.from_template(
     """
 )
 
-chain = prompt | ChatOpenAI(model="gpt-4o-mini") | parser
+chain = prompt | ChatOpenAI(model="gpt-5.6-luna") | parser
 
 result = chain.invoke({
     "format_instructions": parser.get_format_instructions(),
@@ -796,9 +826,19 @@ docs = loader.load()
 
 문제:
 - 논문 100페이지를 통째로 LLM에 넣으면?
-  - 토큰 제한 초과 (GPT-4: 128K 토큰 = 약 100페이지)
-  - 비용 폭증
+  - 토큰 제한 초과 (컨텍스트 창을 넘기면 그냥 잘린다)
+  - 비용 폭증 (입력 토큰은 매 요청마다 과금된다)
   - 핀포인트 검색 불가
+
+> 컨텍스트 창이 1M인데 왜 여전히 쪼개는가
+>
+> 현행 주력 모델의 컨텍스트 창은 1M 토큰 안팎이다. 논문 100페이지 정도는 통째로 들어간다. 그런데도 분할이 사라지지 않는 이유는 세 가지다.
+>
+> 1. 비용: 매 질문마다 100페이지를 다시 보내면 요청마다 그 값을 낸다. 관련 청크 3개만 보내면 수십 분의 일이다.
+> 2. 정확도: 긴 컨텍스트 중간에 묻힌 정보는 놓치기 쉽다 (lost in the middle). 관련 부분만 주면 답이 더 정확하다.
+> 3. 지연: 입력이 길수록 첫 토큰까지 오래 걸린다.
+>
+> 컨텍스트 창이 커지면서 청크 크기를 예전보다 크게 잡는 경향은 생겼지만, 검색해서 필요한 것만 넣는다는 RAG의 전제 자체는 그대로다.
 
 해결:
 - 문서를 작은 청크(Chunk)로 나눔
@@ -963,9 +1003,9 @@ chunks = splitter.split_text(text)
 >
 > 수식:
 > ```
-> cosine_similarity = (A · B) / (||A|| × ||B||)
+> cosine_similarity = dot(A, B) / (||A|| × ||B||)
 > ```
-> - A · B = 내적 (Dot Product)
+> - dot(A, B) = 내적 (Dot Product)
 > - ||A|| = 벡터 A의 크기 (Norm)
 >
 > 시각화:
@@ -1132,7 +1172,7 @@ print(results)
 
 Chroma 예시 (로컬 파일, 실무 추천):
 ```python
-from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
 from langchain_openai import OpenAIEmbeddings
 
 embeddings = OpenAIEmbeddings()
@@ -1208,7 +1248,7 @@ results = vectorstore.similarity_search("질문")
 ### 10.2 기본 Retriever
 
 ```python
-from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
 from langchain_openai import OpenAIEmbeddings
 
 # VectorStore 생성
@@ -1231,14 +1271,14 @@ docs = retriever.invoke("질문")
 
 Multi-Query Retriever (질문 변형):
 ```python
-from langchain.retrievers import MultiQueryRetriever
+from langchain_classic.retrievers import MultiQueryRetriever
 from langchain_openai import ChatOpenAI
 
 base_retriever = vectorstore.as_retriever()
 
 retriever = MultiQueryRetriever.from_llm(
     retriever=base_retriever,
-    llm=ChatOpenAI(model="gpt-4o-mini")
+    llm=ChatOpenAI(model="gpt-5.6-luna")
 )
 
 # "Python 장점"을 여러 버전으로 변형 후 검색
@@ -1250,7 +1290,7 @@ docs = retriever.invoke("Python 장점")
 
 Ensemble Retriever (Sparse + Dense):
 ```python
-from langchain.retrievers import EnsembleRetriever
+from langchain_classic.retrievers import EnsembleRetriever
 from langchain_community.retrievers import BM25Retriever
 
 # Dense (벡터)
@@ -1348,7 +1388,7 @@ embeddings = OpenAIEmbeddings()
 
 4. Vector Store: 벡터 저장
 ```python
-from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
 
 vectorstore = Chroma.from_documents(
     documents=chunks,
@@ -1379,7 +1419,7 @@ prompt = ChatPromptTemplate.from_template(
 ```python
 from langchain_openai import ChatOpenAI
 
-model = ChatOpenAI(model="gpt-4o-mini")
+model = ChatOpenAI(model="gpt-5.6-luna")
 ```
 
 8. Chain: 전체 파이프라인
@@ -1501,77 +1541,93 @@ ReAct 플로우차트:
 
 ### 12.3 Agent 구현
 
-```python
-from langchain_openai import ChatOpenAI
-from langchain.agents import AgentExecutor, create_react_agent
-# (2026.03.01 수정) LangChain 0.3+ 이후 Agent API 변경이 있었음.
-# 현재는 LangGraph 기반 구현이 권장됨: from langgraph.prebuilt import create_react_agent
-from langchain_core.tools import Tool
-from langchain import hub
+LangChain 1.0의 표준 진입점은 `create_agent` 하나다.
 
-# 도구 정의
-def search_tool(query: str) -> str:
-    # 실제로는 DuckDuckGo, Wikipedia API 등 사용
+```python
+from langchain.agents import create_agent
+from langchain.tools import tool
+
+
+@tool
+def search(query: str) -> str:
+    """인터넷에서 정보를 검색한다. 입력은 검색어."""
+    # 실제로는 DuckDuckGo, Tavily 등의 검색 API 호출
     return f"{query}에 대한 검색 결과..."
 
-tools = [
-    Tool(
-        name="Search",
-        func=search_tool,
-        description="인터넷에서 정보를 검색합니다. 입력: 검색어"
-    )
-]
 
-# LLM
-llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-
-# ReAct 프롬프트 (LangChain Hub에서 가져오기)
-prompt = hub.pull("hwchase17/react")
-
-# Agent 생성
-agent = create_react_agent(llm, tools, prompt)
-
-# Agent Executor (실행 엔진)
-agent_executor = AgentExecutor(
-    agent=agent,
-    tools=tools,
-    verbose=True,  # 사고 과정 출력
-    max_iterations=5  # 최대 반복 횟수
+agent = create_agent(
+    model="openai:gpt-5.6-luna",
+    tools=[search],
+    system_prompt="너는 검색 도구를 쓰는 조사 도우미다. 모르는 건 검색해서 답한다.",
 )
 
-# 실행
-result = agent_executor.invoke({"input": "LangChain이 뭐야?"})
-print(result["output"])
+result = agent.invoke({
+    "messages": [{"role": "user", "content": "LangChain이 뭐야?"}]
+})
+
+print(result["messages"][-1].content)
 ```
 
-출력 예시:
-```
-> Entering new AgentExecutor chain...
-Thought: LangChain에 대해 검색해야겠다
-Action: Search
-Action Input: "LangChain"
-Observation: LangChain에 대한 검색 결과...
-Thought: 이제 답변할 수 있다
-Final Answer: LangChain은 LLM 기반 애플리케이션 개발 프레임워크입니다.
-> Finished chain.
+`@tool` 데코레이터는 함수 시그니처와 docstring에서 도구 스키마를 자동으로 만든다. docstring이 곧 `description`이 되어 모델이 도구 선택 근거로 삼으므로, 무엇을 하는 도구인지 명확히 적어야 한다.
+
+`create_agent`는 LangGraph 그래프를 돌려준다. 따라서 스트리밍, 체크포인터를 통한 상태 저장, 중간 개입이 그대로 따라온다. 자세한 내용은 [07-langGraph.md](./07-langGraph.md) 참고.
+
+> 예전 자료를 볼 때 주의할 것
+>
+> 0.x 시절의 에이전트 API는 1.0에서 코어 밖으로 나갔다.
+>
+> | 0.x | 1.0 |
+> |---|---|
+> | `initialize_agent(...)` | `create_agent(...)` |
+> | `AgentExecutor(agent=..., tools=...)` | 불필요. `create_agent`가 실행까지 담당 |
+> | `hub.pull("hwchase17/react")` | 불필요. ReAct 루프가 내장 |
+> | `langgraph.prebuilt.create_react_agent` | `langchain.agents.create_agent` (전자는 폐기 예정) |
+>
+> 옛 코드를 당장 고칠 수 없다면 `pip install langchain-classic` 후 `from langchain_classic.agents import AgentExecutor`로 import 경로만 바꿔 살릴 수 있다. 다만 신규 코드는 `create_agent`로 시작하자.
+
+### 12.4 미들웨어
+
+1.0에서 새로 들어온 개념이다. 에이전트 루프의 각 지점에 끼어들어 동작을 바꾼다. 승인 절차, 컨텍스트 압축, 개인정보 마스킹처럼 예전에는 직접 구현해야 했던 것들이 기본 제공된다.
+
+```python
+from langchain.agents import create_agent
+from langchain.agents.middleware import (
+    HumanInTheLoopMiddleware,
+    PIIMiddleware,
+    SummarizationMiddleware,
+)
+
+agent = create_agent(
+    model="openai:gpt-5.6-terra",
+    tools=[search, send_email],
+    middleware=[
+        # 입력에서 이메일 주소를 마스킹
+        PIIMiddleware("email", strategy="redact", apply_to_input=True),
+        # 대화가 길어지면 자동 요약
+        SummarizationMiddleware(model="openai:gpt-5.6-luna", trigger={"tokens": 4000}),
+        # send_email 호출 전에 사람 승인을 받음
+        HumanInTheLoopMiddleware(
+            interrupt_on={"send_email": {"allowed_decisions": ["approve", "edit", "reject"]}}
+        ),
+    ],
+)
 ```
 
 > 주의사항: Agent의 불안정성
 >
-> Agent는 강력하지만 예측 불가능하다:
+> Agent는 강력하지만 예측 불가능하다.
 >
 > 문제:
-> 1. 무한 루프: 같은 도구 반복 실행
-> 2. 잘못된 도구 선택: Calculator 대신 Search 사용
-> 3. 높은 비용: 여러 번 LLM 호출 (5~10회)
+> 1. 무한 루프: 같은 도구를 반복 실행
+> 2. 잘못된 도구 선택: 계산기를 써야 할 자리에 검색을 씀
+> 3. 높은 비용: 한 요청에 LLM을 여러 번 호출한다
 >
 > 대응:
-> 1. `max_iterations` 설정 (권장: 5)
-> 2. `timeout` 설정 (권장: 30초)
-> 3. 중요한 작업은 Agent 대신 고정 Chain 사용
+> 1. 반복 횟수 상한을 둔다 (`agent.invoke(..., config={"recursion_limit": 25})`)
+> 2. 되돌리기 어려운 동작(메일 전송, 결제, 삭제)은 `HumanInTheLoopMiddleware`로 승인을 건다
+> 3. 정형화된 워크플로우는 Agent 대신 고정 체인이나 LangGraph 그래프로 짠다
 >
-> 개인 경험:
-> Agent는 "탐색적 작업"에만 쓰고, 정형화된 워크플로우는 Chain으로. Agent는 실패율 10~20%로 생각하고 설계해야 함.
+> 판단 기준: 단계가 미리 정해져 있으면 그래프로, 무엇을 할지 모델이 판단해야 하면 에이전트로. 에이전트는 상당한 비율로 실패한다고 보고 설계해야 한다.
 
 ---
 
@@ -1686,10 +1742,17 @@ Document Loader → Text Splitter → Embedding → VectorStore → Retriever
 → Prompt → Model → Output Parser
 ```
 
-Agent 체인:
+Agent:
 ```
-LLM + Tools → ReAct → Agent Executor → Final Answer
+create_agent(model, tools, middleware) → LangGraph 그래프 → Final Answer
 ```
 
-참고
-LangChain은 빠르게 변화한다 (Breaking Change 잦음). 공식 문서와 GitHub Discussions를 주기적으로 확인하자. 실제 프로덕션 적용 전에는 반드시 버전 고정 (`pip freeze > requirements.txt`) 필수.
+버전 관리
+LangChain은 1.0부터 2.0 전까지 Breaking Change를 내지 않겠다고 선언했다. 0.x 시절보다 안정적이지만, 인터넷 자료 대부분이 아직 0.x 기준이라는 점이 오히려 함정이다. 예제를 가져올 때는 import 경로가 `langchain.chains`, `langchain.agents.AgentExecutor`, `langchain_community.chat_models` 중 하나면 0.x 시절 코드라고 보면 된다.
+
+프로덕션 적용 전에는 버전을 고정한다 (`pip freeze > requirements.txt`).
+
+기억해둘 것
+- LCEL 파이프 문법(`prompt | model | parser`)은 폐기되지 않았다. 선형 파이프라인에는 지금도 이게 맞다
+- 분기와 반복이 들어가면 LCEL 대신 LangGraph를 쓴다
+- 무엇을 할지 모델이 판단해야 하면 `create_agent`를 쓴다

@@ -474,15 +474,18 @@ nc -zv 192.168.1.100 22   # netcat (더 범용적)
 ### 8.3 네트워크 상태
 
 ```bash
-# 열린 포트 및 연결 확인
-netstat -tulnp   # t=TCP, u=UDP, l=LISTEN, n=숫자 포트, p=프로세스
+# 열린 포트 및 연결 확인 (최신)
+ss -tulnp   # t=TCP, u=UDP, l=LISTEN, n=숫자 포트, p=프로세스
+
+# 같은 옵션의 구식 명령. net-tools 패키지를 따로 설치해야 한다
+netstat -tulnp
 
 # 특정 포트 사용 프로세스 확인
 lsof -i :80
 lsof -i :5432
 
 # 모든 네트워크 연결
-ss -tuln   # netstat의 최신 대체 명령
+ss -a
 ```
 
 ### 8.4 파일 전송
@@ -698,7 +701,7 @@ docker logs -f webserver  # 실시간 추적
 docker images
 
 # 이미지 다운로드
-docker pull ubuntu:22.04
+docker pull ubuntu:26.04
 
 # 이미지 삭제
 docker rmi nginx

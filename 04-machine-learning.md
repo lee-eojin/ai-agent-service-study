@@ -28,9 +28,19 @@ PyTorch는 Facebook AI Research(FAIR)에서 개발한 딥러닝 프레임워크�
 # CPU 버전
 pip install torch torchvision
 
-# CUDA 11.8 (NVIDIA GPU)
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu118
+# CUDA 12.8 (NVIDIA GPU)
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 ```
+
+> 어느 CUDA 빌드를 받을 것인가
+>
+> PyTorch는 CUDA 버전별로 다른 휠을 배포한다. 현재 지원 조합은 cu126 / cu128 / cu130 이고, 인덱스 URL 끝의 숫자가 CUDA 버전이다. `nvidia-smi`로 드라이버가 지원하는 CUDA 버전을 먼저 확인하고 그 이하를 고른다. 최신 조합은 [설치 페이지](https://pytorch.org/get-started/locally/)에서 선택하면 명령을 만들어준다.
+>
+> 설치 후 확인:
+> ```python
+> import torch
+> print(torch.__version__, torch.cuda.is_available())
+> ```
 
 > PyTorch vs TensorFlow
 >
@@ -357,7 +367,7 @@ H(x) = σ(Wx + b)
 손실 함수:
 - Binary Cross-Entropy Loss
 ```
-BCE = -[y·log(H(x)) + (1-y)·log(1-H(x))]
+BCE = -[y * log(H(x)) + (1-y) * log(1-H(x))]
 ```
 
 ### 3.2 로지스틱 회귀 구현
@@ -769,19 +779,16 @@ model = CharLSTM(input_size=4, hidden_size=8, output_size=4)
 > | LSTM | 장기 의존성 학습 가능 | 파라미터 많음, 느림 | 긴 시퀀스, 복잡한 패턴 |
 > | GRU | LSTM보다 빠름, 성능 유사 | LSTM보다 약간 낮은 표현력 | 일반적인 시퀀스 처리 |
 >
-> ~~실무 팁:~~
-> ~~- 먼저 LSTM으로 시작~~
-> ~~- 속도가 중요하면 GRU 고려~~
-> ~~- 최근에는 Transformer가 RNN 계열을 대체하는 추세 (병렬 처리 가능)~~
+> 이 표는 개념 이해용이다. 신규 프로젝트에서 RNN 계열을 고르는 경우는 사실상 없다.
 >
-> (2026.03.01 수정) RNN/LSTM/GRU는 이미 실무에서 거의 쓰이지 않는다. 위 내용은 개념 이해용으로만 참고.
+> RNN의 한계는 구조에서 나온다. 시점 t의 계산이 t-1의 결과를 필요로 하니 시퀀스를 병렬 처리할 수 없고, 정보가 은닉 상태 하나를 거쳐 전달되니 거리가 멀어질수록 희석된다. LSTM과 GRU는 게이트로 두 번째 문제를 완화했을 뿐 첫 번째는 그대로다. 어텐션은 모든 시점을 한 번에 참조해 두 문제를 동시에 없앴고, 그래서 시퀀스 모델링의 기본형이 바뀌었다.
 >
-> 2026년 기준 시퀀스 처리 실무:
-> - 자연어: BERT, GPT 계열 Transformer 모델 (Hugging Face로 fine-tuning)
-> - 시계열 예측: Transformer 기반 모델 (Temporal Fusion Transformer 등) 또는 전통 통계 모델 (ARIMA, Prophet)과 혼합
-> - 음성 인식: Whisper (OpenAI), Conformer 등 Transformer 계열
+> 지금 각 분야에서 쓰는 것:
+> - 자연어: BERT, GPT 계열 Transformer (Hugging Face로 fine-tuning)
+> - 시계열 예측: Temporal Fusion Transformer 같은 Transformer 계열, 또는 ARIMA와 Prophet 같은 통계 모델과의 혼합
+> - 음성 인식: Whisper, Conformer 등 Transformer 계열
 >
-> RNN 계열을 신규 프로젝트에 선택하는 경우는 거의 없다. 개념 이해 후 Transformer로 넘어가자.
+> 그래도 RNN을 짚고 넘어가는 이유는, 어텐션이 무엇을 해결했는지가 RNN의 한계를 알아야 이해되기 때문이다.
 
 ---
 

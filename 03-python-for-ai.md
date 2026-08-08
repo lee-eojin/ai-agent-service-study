@@ -842,8 +842,8 @@ if __name__ == "__main__":
 
 #### 13.1 API 키 발급
 
-1. https://app.apidog.com 접속 및 가입
-2. Gemini-2.0-flash-lite LLM 모델의 API 키 발급 (무료)
+1. https://aistudio.google.com/apikey 접속 후 API 키 발급 (무료 티어 제공)
+2. 발급받은 키는 환경 변수로 두고 코드에 직접 적지 않는다
 
 #### 13.2 Gemini API 호출
 
@@ -853,19 +853,17 @@ pip install openai
 
 ```python
 # gemini_chat.py
-from openai import OpenAI
+import os
 import sys
 
+from openai import OpenAI
+
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
-GEMINI_API_KEY = "YOUR_API_KEY_HERE"
-# (구버전) LLM_ID = "gemini-2.0-flash-lite"
-# (2026.03.01 수정) Gemini 모델명은 빠르게 업데이트됨. 아래 URL에서 최신 모델명 확인:
-# https://ai.google.dev/gemini-api/docs/models/gemini
-LLM_ID = "gemini-2.0-flash"
+LLM_ID = "gemini-3.6-flash"
 
 client = OpenAI(
     base_url=GEMINI_API_URL,
-    api_key=GEMINI_API_KEY
+    api_key=os.environ["GEMINI_API_KEY"],
 )
 
 def ai_chat(messages):
@@ -890,8 +888,15 @@ if __name__ == "__main__":
 
 실행:
 ```bash
+export GEMINI_API_KEY="발급받은_키"
 python gemini_chat.py "서울시의 면적과 인구를 알려줘"
 ```
+
+> 왜 OpenAI 클라이언트로 Gemini를 호출하는가?
+>
+> Google이 OpenAI 호환 엔드포인트(`/v1beta/openai`)를 제공하기 때문이다. 덕분에 `base_url`과 모델명만 바꾸면 같은 코드로 프로바이더를 갈아탈 수 있다. Gemini 고유 기능(멀티모달 입력, 코드 실행 툴 등)을 쓰려면 `google-genai` 패키지의 네이티브 SDK를 써야 한다.
+>
+> 모델명은 자주 바뀌고, 구버전은 실제로 서비스가 종료된다. `gemini-2.0-flash` 계열은 이미 중단됐다. 현재 목록은 [공식 모델 문서](https://ai.google.dev/gemini-api/docs/models)에서 확인하자.
 
 ---
 
