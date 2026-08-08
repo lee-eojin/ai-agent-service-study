@@ -637,7 +637,7 @@ if prompt := st.chat_input("질문 입력"):
 > ```python
 > from langchain_openai import ChatOpenAI
 >
-> model = ChatOpenAI(model="gpt-4o-mini", streaming=True)
+> model = ChatOpenAI(model="gpt-5.6-luna", streaming=True)
 >
 > if prompt := st.chat_input("질문"):
 >     with st.chat_message("assistant"):
@@ -844,7 +844,7 @@ if uploaded_file and "vectorstore" not in st.session_state:
 
         # 3. 임베딩 및 저장
         st.write("3. 벡터 저장소 생성...")
-        embeddings = OpenAIEmbeddings()
+        embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
         st.session_state.vectorstore = FAISS.from_documents(chunks, embeddings)
 
         status.update(label="문서 처리 완료!", state="complete")
@@ -885,7 +885,7 @@ if "vectorstore" in st.session_state:
             )
 
             # 3. LLM 호출 (스트리밍)
-            model = ChatOpenAI(model="gpt-4o-mini", streaming=True)
+            model = ChatOpenAI(model="gpt-5.6-luna", streaming=True)
             chain = prompt_template | model | StrOutputParser()
 
             response = st.write_stream(
@@ -913,10 +913,10 @@ else:
 >
 > 2. 재순위화 (Reranking):
 > ```python
-> from langchain.retrievers import ContextualCompressionRetriever
-> from langchain.retrievers.document_compressors import CohereRerank
+> from langchain_classic.retrievers import ContextualCompressionRetriever
+> from langchain_cohere import CohereRerank
 >
-> compressor = CohereRerank()
+> compressor = CohereRerank(model="rerank-v3.5")
 > compression_retriever = ContextualCompressionRetriever(
 >     base_compressor=compressor,
 >     base_retriever=vectorstore.as_retriever()
@@ -983,14 +983,14 @@ git push -u origin main
 ```
 
 2. requirements.txt 작성:
-```text
-~~streamlit==1.30.0~~
-~~pandas==2.1.0~~
-~~plotly==5.18.0~~
-~~langchain==0.1.0~~
-~~langchain-openai==0.0.2~~
+
+버전을 손으로 적지 말고 실제 개발 환경에서 뽑아낸다. Streamlit Cloud는 이 파일 그대로 설치하므로, 로컬과 버전이 어긋나면 배포에서만 터진다.
+
+```bash
+pip freeze > requirements.txt
 ```
-(2026.03.01 수정) 위 버전은 2024년 초 기준으로 구식이다. 실제 사용 시 `pip install streamlit langchain langchain-openai` 로 최신 버전 설치 후 `pip freeze > requirements.txt` 로 버전 고정 권장.
+
+`pip freeze`는 개발 도구까지 전부 담기므로, 앱에 실제로 필요한 것만 남기고 싶다면 `pip install pipreqs` 후 `pipreqs .` 를 쓴다.
 
 3. Streamlit Cloud 배포:
 - https://share.streamlit.io 접속
@@ -1005,10 +1005,10 @@ git push -u origin main
 
 단점:
 - 공개 앱만 가능 (무료 플랜)
-- 리소스 제한 (1GB RAM)
+- 리소스 제한
 - 커스텀 도메인 불가
 
-(2026.03.01 수정) Streamlit Community Cloud 정책이 변경될 수 있음. 배포 전 share.streamlit.io에서 최신 플랜 정책 확인 필요.
+무료 플랜의 리소스 한도와 비공개 앱 허용 여부는 정책에 따라 바뀐다. 배포 전에 share.streamlit.io 에서 현재 조건을 확인하자.
 
 ### 5.2 Docker 배포
 

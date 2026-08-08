@@ -42,7 +42,18 @@ LangGraph는 LLM 기반 애플리케이션의 흐름을 그래프 구조로 모�
 pip install langgraph langchain langchain-openai
 ```
 
-(2026.03.01 수정) LangGraph는 LangChain 생태계와 함께 빠르게 업데이트된다. `pip install langgraph --upgrade` 후 import 경로가 달라질 수 있으므로 공식 문서 확인 필수. 특히 MemorySaver, StateGraph 관련 import 경로 주의.
+> 이 문서는 LangGraph 1.x 기준이다
+>
+> LangGraph는 2025년 10월 1.0에 도달했다. 코어 API(State, Node, Edge)는 그대로지만 0.x 예제와 달라진 지점이 몇 군데 있다.
+>
+> | 0.x | 1.x |
+> |---|---|
+> | `graph.set_entry_point("x")` | `graph.add_edge(START, "x")` |
+> | `graph.set_finish_point("x")` | `graph.add_edge("x", END)` |
+> | `StateGraph(State, config_schema=...)` | `StateGraph(State, context_schema=...)` |
+> | `langgraph.prebuilt.create_react_agent` | `langchain.agents.create_agent` |
+>
+> 0.x 문법도 당분간 동작하지만(0.x 지원은 2026년 12월까지), 새로 짜는 코드는 오른쪽 형태로 쓴다.
 
 > 용어 정리: 그래프 (Graph)
 >
@@ -247,7 +258,11 @@ def retrieve_documents(state: RAGState) -> RAGState:
     question = state["question"]
 
     # 벡터 저장소 검색
-    vectorstore = FAISS.load_local("./db", OpenAIEmbeddings())
+    vectorstore = FAISS.load_local(
+        "./db",
+        OpenAIEmbeddings(model="text-embedding-3-small"),
+        allow_dangerous_deserialization=True,
+    )
     docs = vectorstore.similarity_search(question, k=3)
 
     # State 업데이트
@@ -294,7 +309,7 @@ Edge는 노드 간 연결을 정의한다. 다음에 실행할 노드를 지정�
 
 기본 Edge:
 ```python
-from langgraph.graph import StateGraph, END
+from langgraph.graph import START, END, StateGraph
 
 graph = StateGraph(RAGState)
 
@@ -405,7 +420,7 @@ graph.add_conditional_edges(
 ### 3.1 그래프 생성 기본
 
 ```python
-from langgraph.graph import StateGraph, END
+from langgraph.graph import START, END, StateGraph
 from typing import TypedDict
 
 # 1. State 정의
@@ -429,7 +444,7 @@ graph.add_node("question", question_node)
 graph.add_node("answer", answer_node)
 
 # 5. Edge 추가
-graph.set_entry_point("question")  # 시작 노드
+graph.add_edge(START, "question")  # 시작 노드
 graph.add_edge("question", "answer")
 graph.add_edge("answer", END)
 
@@ -471,9 +486,9 @@ question → answer → END
 >
 > 2. Checkpointer로 상태 추적:
 > ```python
-> from langgraph.checkpoint.memory import MemorySaver
+> from langgraph.checkpoint.memory import InMemorySaver
 >
-> memory = MemorySaver()
+> memory = InMemorySaver()
 > app = graph.compile(checkpointer=memory)
 >
 > # thread_id로 세션 관리
@@ -558,7 +573,11 @@ from langchain_openai import OpenAIEmbeddings
 
 def retrieve_node(state: SelfRAGState) -> SelfRAGState:
     """문서 검색"""
-    vectorstore = FAISS.load_local("./db", OpenAIEmbeddings())
+    vectorstore = FAISS.load_local(
+        "./db",
+        OpenAIEmbeddings(model="text-embedding-3-small"),
+        allow_dangerous_deserialization=True,
+    )
     docs = vectorstore.similarity_search(state["question"], k=5)
 
     return {
@@ -577,7 +596,7 @@ def evaluate_relevance_node(state: SelfRAGState) -> SelfRAGState:
     documents = state["documents"]
 
     # LLM으로 관련성 점수 계산
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+    llm = ChatOpenAI(model="gpt-5.6-luna", temperature=0)
 
     prompt = ChatPromptTemplate.from_template(
         """다음 문서가 질문과 얼마나 관련있는지 0~1 점수로 평가하세요.
@@ -618,7 +637,7 @@ def generate_answer_node(state: SelfRAGState) -> SelfRAGState:
 
     context = "\n\n".join(documents)
 
-    llm = ChatOpenAI(model="gpt-4o-mini")
+    llm = ChatOpenAI(model="gpt-5.6-luna")
     prompt = ChatPromptTemplate.from_template(
         """다음 문서를 참고하여 질문에 답하세요:
 
@@ -635,7 +654,7 @@ def generate_answer_node(state: SelfRAGState) -> SelfRAGState:
 
 그래프 구성:
 ```python
-from langgraph.graph import StateGraph, END
+from langgraph.graph import START, END, StateGraph
 
 # 그래프 생성
 graph = StateGraph(SelfRAGState)
@@ -646,7 +665,7 @@ graph.add_node("evaluate", evaluate_relevance_node)
 graph.add_node("answer", generate_answer_node)
 
 # Edge 추가
-graph.set_entry_point("retrieve")
+graph.add_edge(START, "retrieve")
 graph.add_edge("retrieve", "evaluate")
 graph.add_edge("evaluate", "answer")
 graph.add_edge("answer", END)
@@ -670,8 +689,8 @@ retrieve → evaluate → answer → END
 > LLM으로 각 문서를 평가하면 비용과 시간이 많이 든다:
 >
 > 문제:
-> - 문서 10개 × LLM 호출 = 10번 API 호출
-> - GPT-4 사용 시 $0.03/1K 토큰 × 10 = $0.3+ (한 번에!)
+> - 문서 10개 × LLM 호출 = 질문 하나에 API 호출 10번
+> - 호출 수만큼 지연이 쌓이고, 비용도 그만큼 곱해진다
 >
 > 최적화 방법:
 >
@@ -768,7 +787,7 @@ def rewrite_query_node(state: CorrectiveRAGState) -> CorrectiveRAGState:
     """질문을 더 구체적으로 재작성"""
     question = state["question"]
 
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.7)
+    llm = ChatOpenAI(model="gpt-5.6-luna", temperature=0.7)
 
     prompt = ChatPromptTemplate.from_template(
         """다음 질문을 더 명확하고 구체적으로 재작성하세요.
@@ -804,7 +823,7 @@ def evaluate_and_decide(state: CorrectiveRAGState) -> str:
 
 전체 그래프:
 ```python
-from langgraph.graph import StateGraph, END
+from langgraph.graph import START, END, StateGraph
 
 graph = StateGraph(CorrectiveRAGState)
 
@@ -815,7 +834,7 @@ graph.add_node("rewrite", rewrite_query_node)
 graph.add_node("generate", generate_answer_node)
 
 # Edge 추가
-graph.set_entry_point("retrieve")
+graph.add_edge(START, "retrieve")
 graph.add_edge("retrieve", "evaluate")
 
 # Conditional Edge: 평가 결과에 따라 분기
@@ -945,7 +964,7 @@ def evaluate_grounding_node(state: WebSearchRAGState) -> WebSearchRAGState:
     documents = state["documents"]
 
     # LLM으로 평가
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+    llm = ChatOpenAI(model="gpt-5.6-luna", temperature=0)
 
     prompt = ChatPromptTemplate.from_template(
         """다음 문서에 질문의 답이 포함되어 있나요?
@@ -1006,7 +1025,7 @@ graph.add_node("generate_from_docs", generate_answer_node)
 graph.add_node("generate_from_web", generate_answer_from_web_node)
 
 # Edge
-graph.set_entry_point("retrieve")
+graph.add_edge(START, "retrieve")
 graph.add_edge("retrieve", "evaluate_grounding")
 
 # Conditional Edge
@@ -1051,9 +1070,9 @@ retrieve → evaluate_grounding
 >
 > Tavily 사용 예시:
 > ```python
-> from langchain_community.tools.tavily_search import TavilySearchResults
+> from langchain_tavily import TavilySearch
 >
-> search = TavilySearchResults(max_results=3)
+> search = TavilySearch(max_results=3)
 > results = search.invoke("삼성전자 2023 매출")
 >
 > # 구조화된 결과
@@ -1080,8 +1099,8 @@ retrieve → evaluate_grounding
 
 ```python
 from typing import TypedDict, Annotated
-from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.memory import MemorySaver  # (2026.03.01 수정) import 경로 변경 가능. 최신 문서 확인
+from langgraph.graph import START, END, StateGraph
+from langgraph.checkpoint.memory import InMemorySaver
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_community.vectorstores import FAISS
 from langchain_core.prompts import ChatPromptTemplate
@@ -1104,7 +1123,11 @@ def retrieve_node(state: HybridRAGState):
     """1. 벡터 저장소에서 문서 검색"""
     question = state.get("rewritten_question") or state["question"]
 
-    vectorstore = FAISS.load_local("./db", OpenAIEmbeddings())
+    vectorstore = FAISS.load_local(
+        "./db",
+        OpenAIEmbeddings(model="text-embedding-3-small"),
+        allow_dangerous_deserialization=True,
+    )
     docs = vectorstore.similarity_search(question, k=3)
 
     return {"documents": [doc.page_content for doc in docs]}
@@ -1127,7 +1150,7 @@ def rewrite_query_node(state: HybridRAGState):
     """3. 질문 재작성"""
     question = state["question"]
 
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.7)
+    llm = ChatOpenAI(model="gpt-5.6-luna", temperature=0.7)
     prompt = ChatPromptTemplate.from_template(
         "다음 질문을 더 구체적으로 재작성하세요: {question}"
     )
@@ -1145,7 +1168,7 @@ def evaluate_grounding_node(state: HybridRAGState):
     question = state["question"]
 
     # LLM 평가
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+    llm = ChatOpenAI(model="gpt-5.6-luna", temperature=0)
     prompt = ChatPromptTemplate.from_template(
         """문서에 질문의 답이 있나요?
 
@@ -1182,7 +1205,7 @@ def generate_answer_node(state: HybridRAGState):
     # 모든 정보 통합
     context = "\n\n".join(documents + web_results)
 
-    llm = ChatOpenAI(model="gpt-4o-mini")
+    llm = ChatOpenAI(model="gpt-5.6-luna")
     prompt = ChatPromptTemplate.from_template(
         """다음 정보를 참고하여 질문에 답하세요:
 
@@ -1228,7 +1251,7 @@ graph.add_node("web_search", web_search_node)
 graph.add_node("generate", generate_answer_node)
 
 # Entry Point
-graph.set_entry_point("retrieve")
+graph.add_edge(START, "retrieve")
 
 # Edge
 graph.add_edge("retrieve", "evaluate_relevance")
@@ -1262,7 +1285,7 @@ graph.add_edge("web_search", "generate")
 graph.add_edge("generate", END)
 
 # 컴파일
-memory = MemorySaver()
+memory = InMemorySaver()
 app = graph.compile(checkpointer=memory)
 
 # ========== 실행 ==========
@@ -1344,7 +1367,7 @@ retrieve → evaluate_relevance (0.7) → evaluate_grounding (no) → rewrite
 >
 > 4. 비용 추적
 > ```python
-> from langchain.callbacks import get_openai_callback
+> from langchain_community.callbacks import get_openai_callback
 >
 > with get_openai_callback() as cb:
 >     result = app.invoke({"question": "..."})
@@ -1430,7 +1453,7 @@ graph.add_node("researcher", researcher_node)
 graph.add_node("reviewer", reviewer_node)
 graph.add_node("writer", writer_node)
 
-graph.set_entry_point("researcher")
+graph.add_edge(START, "researcher")
 graph.add_edge("researcher", "reviewer")
 graph.add_edge("reviewer", "writer")
 graph.add_edge("writer", END)
@@ -1467,8 +1490,8 @@ graph.add_node("retrieve_pdf", retrieve_pdf_node)
 graph.add_node("retrieve_web", retrieve_web_node)
 
 # 두 노드 병렬 실행
-graph.set_entry_point("retrieve_pdf")
-graph.set_entry_point("retrieve_web")  # 동시 시작
+graph.add_edge(START, "retrieve_pdf")
+graph.add_edge(START, "retrieve_web")  # 동시 시작
 
 # 결과 병합
 graph.add_node("merge", merge_results_node)
@@ -1521,7 +1544,7 @@ def llm_call_with_retry(prompt, max_retries=3):
         except Exception as e:
             if i == max_retries - 1:
                 raise
-            time.sleep(2  i)  # Exponential backoff
+            time.sleep(2 ** i)  # Exponential backoff
 ```
 
 ### 9.2 로그 분석
@@ -1572,7 +1595,11 @@ LangGraph는 복잡한 AI 워크플로우를 그래프로 모델링하여, 유�
 
 LangGraph는 프로덕션급 RAG 시스템 구축에 필수 도구다. 기본 RAG로 시작하여, 점진적으로 Self-RAG, Corrective RAG를 추가하며 개선하자.
 
-참고
-LangGraph는 LangChain 생태계의 최신 도구로, 빠르게 업데이트된다. 공식 문서(https://langchain-ai.github.io/langgraph/)를 주기적으로 확인하자.
+그래프를 직접 짤 것인가, 에이전트를 쓸 것인가
 
-(2026.03.01 수정) 2025~2026년 사이 LangGraph API에 큰 변화가 있었다. 특히 StateGraph 생성 방식, Checkpointer 관련 API, 그리고 `langgraph.prebuilt` 모듈의 활용이 권장되고 있다. 이 문서의 코드는 개념 학습용으로 참고하고, 실제 구현 시 최신 공식 문서를 기준으로 할 것.
+단계가 미리 정해져 있으면 그래프를 직접 짠다. 이 문서의 Self-RAG, Corrective RAG가 그런 경우다. 흐름이 명시적이라 어디서 무엇이 일어나는지 추적된다.
+
+무엇을 할지 모델이 판단해야 하면 `langchain.agents.create_agent`를 쓴다. 내부적으로 LangGraph 그래프를 만들어주므로 체크포인터, 스트리밍, 중간 개입이 그대로 따라온다. 자세한 내용은 [05-langchain.md](./05-langchain.md)의 Agent 섹션 참고.
+
+참고
+공식 문서: https://docs.langchain.com/oss/python/langgraph/overview

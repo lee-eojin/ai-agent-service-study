@@ -46,7 +46,7 @@ Docker는 OS 수준의 가상화를 제공한다. 호스트 OS의 커널을 공�
 ### 우리의 선택
 
 이 프로젝트에서는:
-- OCI VM: Ubuntu 22.04 서버를 VM으로 생성 (장기 운영, 안정성)
+- OCI VM: Ubuntu 26.04 LTS 서버를 VM으로 생성 (장기 운영, 안정성)
 - Docker: PostgreSQL, nginx 등을 컨테이너로 실행 (쉬운 관리, 버전 관리)
 
 ---
@@ -58,23 +58,24 @@ Docker는 OS 수준의 가상화를 제공한다. 호스트 OS의 커널을 공�
 1. OCI 콘솔 접속 → Compute → Instances → Create Instance
 2. 기본 설정:
    - 이름: `ai-dev-server`
-   - 이미지: Ubuntu 22.04 Minimal
+   - 이미지: Ubuntu 26.04 Minimal
    - Shape: VM.Standard.E2.1.Micro (Always Free)
 
-> 왜 Ubuntu 22.04를 사용하는가?
+> 어느 LTS를 고를 것인가?
 >
-> ~~최신 버전(24.04)이 있지만, 프로덕션 환경에서는 1~2년 전 LTS 버전을 사용하는 것이 국룰이다.~~
+> 서버 OS는 최신판이 아니라 LTS(장기 지원) 판을 고른다. LTS는 2년마다 4월에 나오고 5년간 보안 패치를 받는다.
 >
-> ~~- 커뮤니티 지원: 22.04는 이미 충분한 레퍼런스와 트러블슈팅 자료가 축적됨~~
-> ~~- 장기 지원: Ubuntu 22.04 LTS는 2027년 4월까지 공식 지원~~
-> ~~- 실무에서는 안정성 > 최신 기능이기 때문에, 새 서버를 구축할 때도 최신 버전보다 검증된 이전 LTS를 선택한다.~~
+> | 버전 | 출시 | 지원 종료 |
+> |---|---|---|
+> | 22.04 LTS | 2022.04 | 2027.04 |
+> | 24.04 LTS | 2024.04 | 2029.04 |
+> | 26.04 LTS (Resolute Raccoon) | 2026.04 | 2031.04 |
 >
-> (2026.03.01 수정) Ubuntu 24.04 LTS가 2024년 4월 출시 이후 약 2년이 지나 안정성이 검증됐다. 신규 서버 구축 시 24.04 LTS (지원 종료 2029년 4월) 를 권장한다. 22.04도 2027년까지는 사용 가능하지만 신규 프로젝트는 24.04로 시작하자.
+> 예전에는 "한 세대 전 LTS가 안전하다"는 말이 정설이었다. 지금은 클라우드 이미지와 주요 패키지가 출시 직후부터 검증되어 나오기 때문에, 신규 구축이라면 최신 LTS인 26.04로 시작하는 편이 낫다. 남은 지원 기간이 5년으로 가장 길고, 재구축 주기를 그만큼 미룰 수 있다.
 >
-> - 안정성: 최신 버전은 예상치 못한 버그나 호환성 문제가 발생할 수 있음 (이 원칙 자체는 유효)
-> - 커뮤니티 지원: 24.04는 이제 충분한 레퍼런스와 트러블슈팅 자료가 축적됨
-> - 패키지 호환성: Python, Docker, PostgreSQL 등 주요 패키지의 검증된 버전 조합 사용 가능
-> - 장기 지원: Ubuntu 24.04 LTS는 2029년 4월까지 공식 지원
+> 굳이 24.04를 고를 이유가 있다면 한 가지다. 26.04는 coreutils를 Rust 기반으로 교체했고 GNOME 세션이 Wayland 전용이 되었다. 서버 용도로는 거의 체감되지 않지만, 특정 스크립트가 GNU coreutils의 미묘한 동작에 의존한다면 24.04가 안전하다.
+>
+> 판단 기준 자체는 그대로다. 안정성이 최신 기능보다 우선이고, 지원 종료일이 남은 운영 기간보다 길어야 한다.
 
 3. SSH 키 생성:
    - macOS 터미널에서 실행:
@@ -214,10 +215,12 @@ sudo apt install -y git curl wget vim build-essential
 
 ```bash
 # Docker 공식 GPG 키 추가
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
 
 # Docker 저장소 추가
-echo "deb [arch=amd64 signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
 
 # Docker 설치
 sudo apt update
@@ -247,11 +250,9 @@ sudo systemctl start nginx
 docker-compose.yml 작성:
 
 ```yaml
-version: '3.8'
-
 services:
   postgres:
-    image: ankane/pgvector:latest
+    image: pgvector/pgvector:pg17
     container_name: ai-postgres
     environment:
       POSTGRES_USER: aiuser
@@ -281,6 +282,12 @@ volumes:
 >
 > 데이터베이스처럼 항상 실행되어야 하는 서비스는 `unless-stopped`를 사용한다.
 
+> 예제에서 빠진 것 두 가지
+>
+> 맨 위의 `version: '3.8'` 줄이 없다. Compose V2부터 이 키는 무시되며, 남겨두면 경고만 뜬다.
+>
+> 이미지는 `pgvector/pgvector:pg17`을 쓴다. 예전에 널리 쓰이던 `ankane/pgvector`가 pgvector 조직 계정으로 옮겨간 것이다. 태그의 `pg17`은 PostgreSQL 메이저 버전을 뜻한다. `latest` 대신 메이저 버전을 고정해야 컨테이너를 다시 올릴 때 예기치 않게 메이저 업그레이드가 일어나지 않는다.
+
 실행:
 ```bash
 docker compose up -d
@@ -304,8 +311,7 @@ venv를 사용하는 이유:
 - `requirements.txt`로 의존성 재현 가능
 
 ```bash
-# (2026.03.01 수정) Python 3.10 설치 → Python 3.12가 현재 주류. 3.12 기준으로 설치
-sudo apt install -y python3.12 python3.12-venv python3-pip
+sudo apt install -y python3.14 python3.14-venv python3-pip
 
 # 가상환경 생성
 python3 -m venv ~/ai-venv
@@ -337,8 +343,22 @@ pip install pgvector           # pgVector Python 클라이언트
 pip install flask fastapi uvicorn
 
 # LLM/Agent
-pip install openai langchain langchain-community
+pip install langchain langchain-openai
 ```
+
+> LangChain 패키지가 여러 개로 쪼개져 있다
+>
+> LangChain 1.0부터 설치 단위가 역할별로 나뉘었다. 필요한 것만 골라 담는다.
+>
+> | 패키지 | 담당 |
+> |---|---|
+> | `langchain` | 에이전트 코어 (`create_agent`, 메시지 타입, 툴) |
+> | `langchain-core` | 기반 추상화. `langchain` 설치 시 함께 딸려온다 |
+> | `langchain-openai` / `langchain-anthropic` / `langchain-google-genai` / `langchain-ollama` | 프로바이더별 연동. 쓰는 것만 설치 |
+> | `langchain-community` | 커뮤니티 통합 (문서 로더, 일부 벡터스토어) |
+> | `langchain-classic` | 0.x 시절 체인과 메모리. 레거시 코드 이식용 |
+>
+> 예전 자료에 나오는 `pip install langchain langchain-community` 한 줄로 끝내는 방식은 필요 없는 의존성까지 끌어온다. 자세한 내용은 [05-langchain.md](./05-langchain.md) 참고.
 
 ### 5.3 requirements.txt 생성
 
@@ -376,15 +396,11 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE documents (
     id SERIAL PRIMARY KEY,
     content TEXT NOT NULL,
-    embedding vector(1536),  -- OpenAI ada-002 차원
+    embedding vector(1536),  -- text-embedding-3-small 차원
     created_at TIMESTAMP DEFAULT NOW()
 );
 
--- (구버전) 벡터 인덱스 생성 (유사도 검색 최적화)
--- (구버전) CREATE INDEX ON documents USING ivfflat (embedding vector_cosine_ops);
--- (2026.03.01 수정) pgvector 0.7+ 이후 hnsw 인덱스가 프로덕션 표준으로 자리잡음.
--- ivfflat은 데이터를 미리 넣고 나서 인덱스를 생성해야 효과적이지만,
--- hnsw는 점진적 삽입에도 성능이 유지되어 대부분의 경우 hnsw가 권장됨.
+-- 벡터 인덱스 생성 (유사도 검색 최적화)
 CREATE INDEX ON documents USING hnsw (embedding vector_cosine_ops);
 ```
 
@@ -395,24 +411,23 @@ CREATE INDEX ON documents USING hnsw (embedding vector_cosine_ops);
 > - 벡터 유사도 검색: 1536차원 벡터를 모두 비교하면 매우 느림
 > - 인덱스 사용: 근사 검색으로 속도 향상 (O(log n) 수준)
 >
-> ~~ivfflat이란?~~
-> ~~- IVF (Inverted File): 벡터를 여러 클러스터로 그룹화~~
-> ~~- Flat: 각 클러스터 내에서는 전체 탐색~~
-> ~~- 정확도와 속도의 균형을 맞춘 방식~~
-> ~~- 다른 인덱스 옵션: `hnsw` — 더 빠르지만 메모리 사용량 높음 (대규모 데이터에 유리)~~
+> pgvector가 제공하는 인덱스는 두 종류다.
 >
-> (2026.03.01 수정) pgvector 0.7 이후 hnsw가 사실상 표준으로 교체됐다.
+> hnsw (Hierarchical Navigable Small World)
+> - 그래프 기반. 계층 구조를 타고 내려가며 이웃을 좁혀간다
+> - 행을 넣을 때마다 인덱스가 갱신되므로 실시간 삽입에 강하다
+> - 검색 속도와 정확도 모두 ivfflat보다 낫다
+> - 대신 메모리를 많이 쓴다. 수백만 건 규모에서는 인덱스 크기를 미리 재봐야 한다
 >
-> hnsw (Hierarchical Navigable Small World):
-> - 그래프 기반 인덱스. 계층적 탐색으로 매우 빠른 ANN 검색
-> - 데이터 삽입 시마다 인덱스가 유지되어 실시간 삽입에 강함
-> - ivfflat 대비 검색 속도와 정확도 모두 우수
-> - 단점: 메모리 사용량이 ivfflat보다 높음 (수백만 건 이상 시 주의)
+> ivfflat (Inverted File with Flat compression)
+> - 벡터를 클러스터로 나누고, 질의와 가까운 클러스터 안에서만 전체 탐색한다
+> - 클러스터를 나누려면 데이터가 이미 들어 있어야 한다. 빈 테이블에 만들면 성능이 나오지 않는다
+> - 메모리는 적게 쓴다
 >
-> ivfflat은 개념 이해용으로만 참고하고, 실무에서는 hnsw를 사용하자.
+> pgvector 0.5에서 hnsw가 들어온 뒤로 실무 기본값은 hnsw다. ivfflat은 메모리가 빠듯할 때의 대안으로 남겨두자.
 >
 > 언제 인덱스를 만드는가?
-> - 데이터가 수천 개 이상 쌓인 후 생성 (데이터가 적으면 오히려 느림)
+> - 데이터가 수천 개 이상 쌓인 후 생성 (데이터가 적으면 순차 스캔이 더 빠르다)
 > - 실시간 검색 성능이 중요한 경우
 
 ### 6.3 Python에서 벡터 삽입/검색
